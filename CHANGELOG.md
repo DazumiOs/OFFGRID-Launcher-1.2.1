@@ -1,3 +1,8 @@
+## 1.2.2
+- Added a dedicated post-import dialog listing mods that could not be resolved from Modrinth.
+- Added a button to open the imported instance's mods folder.
+- A failed individual mod download no longer aborts the whole link import; other matching mods remain installed.
+
 ## 1.2.1
 - Fixed tray minimize permission by allowing `core:window:allow-hide` in the default Tauri capability.
 

@@ -259,16 +259,25 @@ pub async fn import_share_manifest(app:&AppHandle, manifest_json:&str)->Result<S
             if let (Some(filename),Some(download))=(f["filename"].as_str(),f["url"].as_str()) {
                 let safe_name=Path::new(filename).file_name().and_then(|n|n.to_str()).ok_or("Modrinth повернув некоректну назву файлу")?;
                 if safe_name != filename || !safe_name.to_ascii_lowercase().ends_with(".jar") { missing.push(m.filename.clone()); continue; }
-                let bytes=client.get(download).send().await.map_err(e2s)?.error_for_status().map_err(e2s)?.bytes().await.map_err(e2s)?;
+                let response = match client.get(download).send().await {
+                    Ok(response) => match response.error_for_status() { Ok(response) => response, Err(_) => { missing.push(m.filename.clone()); continue; } },
+                    Err(_) => { missing.push(m.filename.clone()); continue; }
+                };
+                let bytes = match response.bytes().await { Ok(bytes) => bytes, Err(_) => { missing.push(m.filename.clone()); continue; } };
                 let actual=hex_sha1_bytes(&bytes);
                 if actual != m.sha1 { missing.push(m.filename.clone()); continue; }
                 let target=dir.join("mods").join(safe_name);
-                fs::write(target,bytes).map_err(e2s)?; downloaded+=1;
+                if fs::write(target,bytes).is_err() { missing.push(m.filename.clone()); continue; }
+                downloaded+=1;
             } else {missing.push(m.filename.clone());}
         } else {missing.push(m.filename.clone());}
     }
     decorate(app,&mut item)?;
-    let mut result=format!("Збірку «{}» імпортовано. Знайдено та завантажено модів: {}.",item.name,downloaded);
-    if !missing.is_empty() { result.push_str(&format!(" Не знайдено в Modrinth — {}. Додай ці .jar вручну через «Перенести моди».",missing.join(", "))); }
-    Ok(format!("{}\n{}",item.id,result))
+    let result = serde_json::json!({
+        "instance_id": item.id,
+        "instance_name": item.name,
+        "downloaded": downloaded,
+        "missing": missing
+    });
+    serde_json::to_string(&result).map_err(e2s)
 }

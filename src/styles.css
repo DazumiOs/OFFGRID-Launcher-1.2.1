@@ -203,3 +203,9 @@ body { min-width: 780px; }
 @keyframes launch-sweep { from { left: -45%; } to { left: 120%; } }
 .stop-game { background: #c94f55; color: white; }
 @media (max-width: 1150px) { .console-mini { display: none; } .bar { gap: 10px; } }
+
+.missing-mod-list { display: grid; gap: 7px; max-height: 230px; overflow-y: auto; padding: 2px 1px; }
+.missing-mod-item { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 12.5px; min-width: 0; }
+.missing-mod-item span { overflow-wrap: anywhere; flex: 1; color: var(--text); }
+.missing-mod-item svg { flex: 0 0 auto; color: var(--muted); }
+.missing-mod-item small { color: var(--muted); white-space: nowrap; font-size: 10.5px; }

@@ -11,7 +11,7 @@ type Settings = { nickname: string; memory: number; window_width: number; window
 type ModHit = { project_id: string; slug: string; title: string; description: string; icon_url?: string; downloads: number; follows: number; author: string; date_published: string; date_modified: string; installed: boolean };
 type LocalMod = { filename: string; enabled: boolean; size: number };
 type Progress = { stage: string; done: number; total: number };
-type Modal = null | "create" | "settings" | "share" | "linkimport";
+type Modal = null | "create" | "settings" | "share" | "linkimport" | "missingmods";
 
 const ZIP_FILTER = [{ name: "OffGrid збірка", extensions: ["zip"] }];
 
@@ -29,6 +29,10 @@ export default function App() {
   const [gameLanguage, setGameLanguage] = useState("en_us");
   const [shareUrl, setShareUrl] = useState("");
   const [shareImportUrl, setShareImportUrl] = useState("");
+  const [missingImportedMods, setMissingImportedMods] = useState<string[]>([]);
+  const [missingModsInstanceId, setMissingModsInstanceId] = useState("");
+  const [missingModsInstanceName, setMissingModsInstanceName] = useState("");
+  const [importedModsCount, setImportedModsCount] = useState(0);
   const [consoleLog, setConsoleLog] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -280,11 +284,18 @@ export default function App() {
       const manifest = new TextDecoder().decode(clear);
       setNotice("Розшифровано. Завантажую моди з Modrinth…");
       const result = await invoke<string>("import_share_manifest", { manifest });
-      const [newId, ...message] = result.split("\\n");
-      setNotice(message.join("\\n"));
+      const imported = JSON.parse(result) as { instance_id: string; instance_name: string; downloaded: number; missing: string[] };
       setModal(null);
-      await refresh(newId);
-      if (newId) void download(newId);
+      await refresh(imported.instance_id);
+      setNotice(`Збірку «${imported.instance_name}» імпортовано. Автоматично встановлено модів: ${imported.downloaded}.`);
+      if (imported.missing.length) {
+        setMissingImportedMods(imported.missing);
+        setMissingModsInstanceId(imported.instance_id);
+        setMissingModsInstanceName(imported.instance_name);
+        setImportedModsCount(imported.downloaded);
+        setModal("missingmods");
+      }
+      if (imported.instance_id) void download(imported.instance_id);
     } catch (e) { setNotice(`Не вдалося імпортувати посилання: ${String(e)}`); }
   };
 
@@ -819,6 +830,17 @@ export default function App() {
               </>
             )}
 
+            {modal === "missingmods" && (
+              <>
+                <div className="modal-head"><h2>Потрібні додаткові моди</h2><button className="icon" onClick={() => setModal(null)}><X size={18}/></button></div>
+                <p className="lead">Збірку «{missingModsInstanceName}» імпортовано. Автоматично встановлено модів: {importedModsCount}. Наступні моди не знайдено в базі даних Modrinth. Завантаж їх вручну або попроси друга надіслати файли .jar.</p>
+                <div className="missing-mod-list">
+                  {missingImportedMods.map((name, index) => <div className="missing-mod-item" key={`${name}-${index}`}><Blocks size={15}/><span>{name}</span><small>Потрібен вручну</small></div>)}
+                </div>
+                <p className="lead">Скопіюй отримані файли до папки <b>mods</b> цієї збірки. Після цього можна запускати гру.</p>
+                <div className="modal-actions"><button className="ghost" onClick={() => setModal(null)}>Закрити</button><button className="play small" onClick={() => invoke("open_instance_folder", { id: missingModsInstanceId, kind: "mods" }).catch((e) => setNotice(String(e)))}><FolderOpen size={15}/> Відкрити папку модів</button></div>
+              </>
+            )}
             {modal === "linkimport" && (
               <>
                 <div className="modal-head"><h2>Імпорт за посиланням</h2><button className="icon" onClick={()=>setModal(null)}><X size={18}/></button></div>
