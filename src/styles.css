@@ -209,3 +209,16 @@ body { min-width: 780px; }
 .missing-mod-item span { overflow-wrap: anywhere; flex: 1; color: var(--text); }
 .missing-mod-item svg { flex: 0 0 auto; color: var(--muted); }
 .missing-mod-item small { color: var(--muted); white-space: nowrap; font-size: 10.5px; }
+
+
+/* 1.2.3: preserve Modrinth browsing position and highlight game settings save */
+.save-game {
+  color: #b9f2ce;
+  background: rgba(65, 175, 112, 0.14);
+  border-color: rgba(95, 208, 141, 0.42);
+}
+.save-game:hover:not(:disabled) {
+  color: #e3ffed;
+  background: rgba(65, 175, 112, 0.23);
+  border-color: #5fd08d;
+}

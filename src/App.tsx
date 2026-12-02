@@ -60,6 +60,8 @@ export default function App() {
   const [localShaders, setLocalShaders] = useState<LocalMod[]>([]);
   const shaderSearchToken = useRef(0);
   const modSearchToken = useRef(0);
+  const detailScrollRef = useRef<HTMLElement | null>(null);
+  const modResultsScrollRef = useRef<HTMLDivElement | null>(null);
 
   const active = useMemo(() => instances.find((x) => x.id === selected) ?? instances[0], [instances, selected]);
   const isRunning = !!active && running.includes(active.id);
@@ -435,6 +437,14 @@ export default function App() {
 
   const installMod = async (projectId: string) => {
     if (!active || isBusy) return;
+    const detailTop = detailScrollRef.current?.scrollTop ?? 0;
+    const resultsTop = modResultsScrollRef.current?.scrollTop ?? 0;
+    const restoreScroll = () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (detailScrollRef.current) detailScrollRef.current.scrollTop = detailTop;
+        if (modResultsScrollRef.current) modResultsScrollRef.current.scrollTop = resultsTop;
+      }));
+    };
     setBusy(active.id);
     try {
       setNotice("Встановлюю мод і його обов’язкові залежності…");
@@ -443,7 +453,10 @@ export default function App() {
       await loadLocalMods();
       await refresh(active.id);
     } catch (e) { setNotice(String(e)); }
-    finally { setBusy(null); }
+    finally {
+      setBusy(null);
+      restoreScroll();
+    }
   };
 
   const removeModrinth = async (projectId: string) => {
@@ -583,7 +596,7 @@ export default function App() {
           </button>
         </aside>
 
-        <section className="detail">
+        <section className="detail" ref={detailScrollRef}>
           {active ? (
             <>
               <h1>{active.name}</h1>
@@ -622,7 +635,7 @@ export default function App() {
                     </select>
                     <button className="play small" type="submit" disabled={modLoading}><Search size={15} /> Знайти</button>
                   </form>
-                  <div className="mod-results">
+                  <div className="mod-results" ref={modResultsScrollRef}>
                     {modResults.map((mod) => <div className="mod-card" key={mod.project_id}>
                       {mod.icon_url ? <img src={mod.icon_url} alt="" /> : <div className="mod-icon"><Blocks size={20}/></div>}
                       <div className="mod-info"><b>{mod.title}</b><span>{mod.description}</span><small>{mod.author} · {mod.downloads.toLocaleString("uk-UA")} завантажень · {mod.follows.toLocaleString("uk-UA")} підписників</small></div>
@@ -814,7 +827,7 @@ export default function App() {
                   <label className="field">Поле зору: <b>{fov}</b><input type="range" min="30" max="110" value={fov} onChange={(e) => setFov(Number(e.target.value))}/></label>
                   <label className="field">Чутливість миші: <b>{Math.round(sensitivity*200)}%</b><input type="range" min="0" max="1" step="0.01" value={sensitivity} onChange={(e) => setSensitivity(Number(e.target.value))}/></label>
                   <label className="field">Мова гри<select value={gameLanguage} onChange={(e) => setGameLanguage(e.target.value)}><option value="en_us">English (US)</option><option value="uk_ua">Українська</option><option value="ru_ru">Русский</option><option value="pl_pl">Polski</option><option value="de_de">Deutsch</option><option value="fr_fr">Français</option></select></label>
-                  <button className="ghost" onClick={saveGameOptions} disabled={!active}>Зберегти налаштування гри</button>
+                  <button className="ghost save-game" onClick={saveGameOptions} disabled={!active}>Зберегти налаштування гри</button>
                 </div>
                 
                 <button className="uninstall" onClick={async () => {

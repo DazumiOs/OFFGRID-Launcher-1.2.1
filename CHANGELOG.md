@@ -1,3 +1,7 @@
+## 1.2.3
+- Preserve the Modrinth catalog and result-list scroll positions after installing a mod.
+- Highlight the game settings save button with a restrained green accent.
+
 ## 1.2.2
 - Added a dedicated post-import dialog listing mods that could not be resolved from Modrinth.
 - Added a button to open the imported instance's mods folder.
