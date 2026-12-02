@@ -1,0 +1,48 @@
+# Changelog
+
+## 1.0.4
+- Fixed Windows GitHub Actions workflow to locate the project directory containing `package.json` and `src-tauri/Cargo.toml`, including nested repository layouts.
+- Updated Rust cache and installer artifact paths to work with the discovered project root.
+
+
+## 1.0.3
+- Added multi-file local `.jar` import into the selected Fabric/Forge/NeoForge instance.
+- Duplicate filenames are preserved by automatically adding a numbered suffix.
+- File picker filters for `.jar` files.
+
+
+## 1.0.2
+- Expanded mod and shader catalog layouts to use the available window width.
+- Added a top-bar button to hide OffGrid into the system tray.
+- Fixed tray left-click behavior so it restores the launcher window instead of opening the tray menu.
+- Updated the Windows workflow to Node.js 24.
+
+
+## 1.0.0
+- Moved the player nickname to the far left of the bottom bar.
+- Moved mods/build folder shortcuts next to the Play button.
+- Added saved launcher window width/height, fullscreen and minimize-to-tray preferences.
+- Added responsive sizing and compact layouts for smaller windows.
+- Replaced mod enable/disable text buttons with toggle switches.
+- Added Modrinth shader discovery, sorting, pagination, install and local shaderpack management.
+
+## 0.9.0
+- Modrinth catalog loads without a search term; sorting, pagination and local mod manager.
+
+
+## 1.1.0
+- Added GitHub-hosted share links: publish a build manifest to `shared-packs/` and import it by link.
+- Mod files are matched against Modrinth by SHA-1; unresolved files are reported for manual import.
+- Added per-instance Minecraft FOV, mouse sensitivity and language settings stored in `options.txt`.
+- Added a stop-game command and live tail of `launcher.log` in the footer.
+- Added launch animation and link-import entry point.
+- Added GitHub repository and Personal Access Token settings.
+
+
+## 1.2.0
+- Fixed Base64URL regular expressions in encrypted share-link generation so the TypeScript build can parse the code.
+- Replaced GitHub-hosted manifests with self-contained encrypted `offgrid://import/#...` links.
+- AES-256-GCM encryption is performed locally in the launcher; the link contains the encrypted manifest and decryption key.
+- Removed GitHub token/repository settings and all GitHub share-link API calls.
+- Import resolves Modrinth version IDs and verifies downloaded mod files against SHA-1 hashes.
+- Unmatched mods are listed for manual transfer.
