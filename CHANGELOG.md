@@ -1,3 +1,6 @@
+## 1.2.1
+- Fixed tray minimize permission by allowing `core:window:allow-hide` in the default Tauri capability.
+
 # Changelog
 
 ## 1.0.4
