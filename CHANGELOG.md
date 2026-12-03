@@ -1,3 +1,11 @@
+# Changelog
+
+## 1.3.0
+- Added a Modrinth modpack catalog with search, sorting, Minecraft version, loader, and category filters.
+- Added direct installation of Modrinth `.mrpack` releases, including required files and client overrides.
+- Added `offgrid://modpack/<project>/<version>` sharing links and an install preview when a link is opened.
+- Registered the `offgrid` deep-link scheme for the Windows installer.
+
 ## 1.2.3
 - Preserve the Modrinth catalog and result-list scroll positions after installing a mod.
 - Highlight the game settings save button with a restrained green accent.

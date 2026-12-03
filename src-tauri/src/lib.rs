@@ -1,6 +1,7 @@
 mod install;
 mod launch;
 mod modrinth;
+mod modpack;
 mod pack;
 mod store;
 
@@ -338,6 +339,10 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") { let _ = window.show(); let _ = window.set_focus(); }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_settings,
@@ -360,6 +365,9 @@ pub fn run() {
             export_pack,
             import_pack,
             modrinth::search_modrinth,
+            modpack::search_modpacks,
+            modpack::get_modpack_details,
+            modpack::install_modrinth_modpack,
             modrinth::install_modrinth_project,
             modrinth::list_instance_mods,
             import_mod_files,

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { Blocks, FolderOpen, Import, Play, Plus, Settings as Cog, Share2, Trash2, X, Search, Download, Minus } from "lucide-react";
 
@@ -10,8 +11,10 @@ type Instance = { id: string; name: string; version: string; loader: string; mod
 type Settings = { nickname: string; memory: number; window_width: number; window_height: number; fullscreen: boolean; minimize_to_tray: boolean };
 type ModHit = { project_id: string; slug: string; title: string; description: string; icon_url?: string; downloads: number; follows: number; author: string; date_published: string; date_modified: string; installed: boolean };
 type LocalMod = { filename: string; enabled: boolean; size: number };
+type ModpackHit = { project_id: string; slug: string; title: string; description: string; icon_url?: string; downloads: number; follows: number; author: string; date_published: string; date_modified: string; latest_version: string; versions: string[]; categories: string[] };
+type ModpackDetails = { project_id: string; version_id: string; title: string; version_name: string; minecraft_version: string; loader: string; changelog: string };
 type Progress = { stage: string; done: number; total: number };
-type Modal = null | "create" | "settings" | "share" | "linkimport" | "missingmods";
+type Modal = null | "create" | "settings" | "share" | "linkimport" | "missingmods" | "modpacklink" | "modpackpreview";
 
 const ZIP_FILTER = [{ name: "OffGrid збірка", extensions: ["zip"] }];
 
@@ -45,7 +48,7 @@ export default function App() {
   const [versions, setVersions] = useState<string[]>([]);
   const [newVersion, setNewVersion] = useState("");
   const [includeSaves, setIncludeSaves] = useState(false);
-  const [view, setView] = useState<"home" | "modrinth" | "mods" | "shaders" | "shaderpacks">("home");
+  const [view, setView] = useState<"home" | "modrinth" | "mods" | "shaders" | "shaderpacks" | "modpacks">("home");
   const [modQuery, setModQuery] = useState("");
   const [modResults, setModResults] = useState<ModHit[]>([]);
   const [modLoading, setModLoading] = useState(false);
@@ -58,6 +61,18 @@ export default function App() {
   const [shaderOffset, setShaderOffset] = useState(0);
   const [shaderLoading, setShaderLoading] = useState(false);
   const [localShaders, setLocalShaders] = useState<LocalMod[]>([]);
+  const [modpackQuery, setModpackQuery] = useState("");
+  const [modpackVersion, setModpackVersion] = useState("");
+  const [modpackLoader, setModpackLoader] = useState("");
+  const [modpackCategory, setModpackCategory] = useState("");
+  const [modpackSort, setModpackSort] = useState("downloads");
+  const [modpackResults, setModpackResults] = useState<ModpackHit[]>([]);
+  const [modpackLoading, setModpackLoading] = useState(false);
+  const [modpackOffset, setModpackOffset] = useState(0);
+  const [gameVersions, setGameVersions] = useState<string[]>([]);
+  const [modpackLink, setModpackLink] = useState("");
+  const [pendingModpack, setPendingModpack] = useState<ModpackDetails | null>(null);
+  const modpackSearchToken = useRef(0);
   const shaderSearchToken = useRef(0);
   const modSearchToken = useRef(0);
   const detailScrollRef = useRef<HTMLElement | null>(null);
@@ -80,6 +95,34 @@ export default function App() {
     setLocalShaders([]);
   }, [active?.id]);
   const isBusy = busy !== null;
+  const openModpackLink = useCallback(async (raw: string) => {
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "offgrid:") return;
+      if (url.hostname === "import") {
+        setShareImportUrl(raw);
+        setModal("linkimport");
+        await getCurrentWindow().show();
+        await getCurrentWindow().setFocus();
+        return;
+      }
+      if (url.hostname !== "modpack") return;
+      const parts = url.pathname.split("/").filter(Boolean);
+      if (parts.length !== 2) throw new Error("Посилання на збірку має неправильний формат.");
+      const details = await invoke<ModpackDetails>("get_modpack_details", { projectId: parts[0], versionId: parts[1] });
+      setPendingModpack(details);
+      setModal("modpackpreview");
+      setView("modpacks");
+      await getCurrentWindow().show();
+      await getCurrentWindow().setFocus();
+    } catch (e) { setNotice(`Не вдалося відкрити посилання на збірку: ${String(e)}`); }
+  }, []);
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    getCurrent().then((urls) => { if (urls?.length) void openModpackLink(urls[0]); }).catch(() => {});
+    onOpenUrl((urls) => { if (urls?.length) void openModpackLink(urls[0]); }).then((off) => { unlisten = off; }).catch(() => {});
+    return () => { unlisten?.(); };
+  }, [openModpackLink]);
 
   const refresh = useCallback(async (pick?: string) => {
     const items = await invoke<Instance[]>("list_instances");
@@ -342,6 +385,44 @@ export default function App() {
     }
   };
 
+  const searchModpacks = async (append = false) => {
+    const token = ++modpackSearchToken.current;
+    const offset = append ? modpackOffset + 30 : 0;
+    setModpackLoading(true);
+    if (!append) setModpackResults([]);
+    try {
+      const results = await invoke<ModpackHit[]>("search_modpacks", {
+        query: modpackQuery.trim(), gameVersion: modpackVersion, loader: modpackLoader,
+        category: modpackCategory, sort: modpackSort, offset
+      });
+      if (token !== modpackSearchToken.current) return;
+      setModpackResults((current) => append ? [...current, ...results] : results);
+      setModpackOffset(offset);
+    } catch (e) { if (token === modpackSearchToken.current) setNotice(String(e)); }
+    finally { if (token === modpackSearchToken.current) setModpackLoading(false); }
+  };
+
+  const installModpack = async (projectId: string, versionId: string) => {
+    if (isBusy) return;
+    setBusy("modpack");
+    setNotice("Завантажую файли модпака з Modrinth…");
+    try {
+      const item = await invoke<Instance>("install_modrinth_modpack", { projectId, versionId });
+      await refresh(item.id);
+      setSelected(item.id);
+      setView("home");
+      setModal(null);
+      setNotice(`Збірку «${item.name}» підготовлено. Встановлюю Minecraft та завантажувач…`);
+      await download(item.id);
+    } catch (e) { setNotice(`Не вдалося встановити збірку: ${String(e)}`); }
+    finally { setBusy(null); }
+  };
+
+  const makeModpackLink = (projectId: string, versionId: string) => {
+    setModpackLink(`offgrid://modpack/${projectId}/${versionId}`);
+    setModal("modpacklink");
+  };
+
   const searchMods = async (append = false) => {
     if (!active || active.loader === "Vanilla") return;
     const token = ++modSearchToken.current;
@@ -522,6 +603,13 @@ export default function App() {
 
 
   useEffect(() => {
+    if (view === "modpacks") {
+      if (!gameVersions.length) invoke<string[]>("list_game_versions").then(setGameVersions).catch((e) => setNotice(String(e)));
+      void searchModpacks();
+    }
+  }, [view, modpackSort, modpackVersion, modpackLoader, modpackCategory]);
+
+  useEffect(() => {
     if (view === "modrinth" && active?.loader !== "Vanilla") void searchMods();
     if (view === "mods") void loadLocalMods();
     if (view === "shaders") void searchShaders();
@@ -565,6 +653,9 @@ export default function App() {
           <button className="ghost tray-button" onClick={() => void minimizeToSystemTray()} title="Згорнути OffGrid у системний трей">
             <Minus size={16} /> У трей
           </button>
+          <button className="ghost" onClick={() => { setView("modpacks"); }} disabled={isBusy}>
+            <Blocks size={16} /> Збірки Modrinth
+          </button>
           <button className="ghost" onClick={() => setModal("linkimport")} disabled={isBusy}>
             <Share2 size={16} /> За посиланням
           </button>
@@ -583,7 +674,7 @@ export default function App() {
             <button
               key={item.id}
               className={`row ${active?.id === item.id ? "on" : ""}`}
-              onClick={() => setSelected(item.id)}
+              onClick={() => { setSelected(item.id); setView("home"); }}
             >
               <b>{item.name}</b>
               <span>
@@ -597,7 +688,7 @@ export default function App() {
         </aside>
 
         <section className="detail" ref={detailScrollRef}>
-          {active ? (
+          {active && view !== "modpacks" ? (
             <>
               <h1>{active.name}</h1>
               <div className="chips">
@@ -614,6 +705,7 @@ export default function App() {
                 <button className={view === "modrinth" ? "on" : ""} onClick={() => setView("modrinth")}>Modrinth · Моди</button>
                 <button className={view === "shaders" ? "on" : ""} onClick={() => setView("shaders")}>Шейдери</button>
                 <button className={view === "shaderpacks" ? "on" : ""} onClick={() => setView("shaderpacks")}>Мої шейдери ({localShaders.length})</button>
+                <button className={view === "modpacks" ? "on" : ""} onClick={() => setView("modpacks")}>Готові збірки</button>
               </div>
               {view === "home" ? <div className="actions">
                 <button className="tile" onClick={() => setModal("share")} disabled={isBusy}>
@@ -687,6 +779,30 @@ export default function App() {
                 </div>) : <p className="mod-empty">У цій збірці поки немає файлів модів.</p>}
               </div>}
             </>
+          ) : view === "modpacks" ? (
+            <div className="modrinth modpack-catalog">
+              <div className="modpack-heading"><div><h1>Готові збірки</h1><p className="lead">Знаходь і встановлюй модпаки безпосередньо з Modrinth.</p></div><button className="ghost" onClick={() => setView("home")}>До моїх збірок</button></div>
+              <form className="mod-search modpack-search" onSubmit={(e) => { e.preventDefault(); void searchModpacks(); }}>
+                <input value={modpackQuery} onChange={(e) => setModpackQuery(e.target.value)} placeholder="Пошук збірок за назвою…" />
+                <button className="play small" type="submit" disabled={modpackLoading}><Search size={15}/> Знайти</button>
+              </form>
+              <div className="modpack-filters">
+                <label>Версія Minecraft<select value={modpackVersion} onChange={(e)=>setModpackVersion(e.target.value)}><option value="">Усі версії</option>{gameVersions.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+                <label>Завантажувач<select value={modpackLoader} onChange={(e)=>setModpackLoader(e.target.value)}><option value="">Усі</option><option value="fabric">Fabric</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option></select></label>
+                <label>Категорія<select value={modpackCategory} onChange={(e)=>setModpackCategory(e.target.value)}><option value="">Усі жанри</option><option value="adventure">Пригоди</option><option value="magic">Магія</option><option value="technology">Технології</option><option value="exploration">Дослідження</option><option value="optimization">Оптимізація</option><option value="lightweight">Легкі збірки</option><option value="multiplayer">Мультиплеєр</option><option value="combat">Бої</option><option value="quests">Квести</option><option value="kitchen-sink">Усе в одному</option></select></label>
+                <label>Сортування<select value={modpackSort} onChange={(e)=>setModpackSort(e.target.value)}><option value="downloads">За завантаженнями</option><option value="follows">За популярністю</option><option value="newest">Найновіші</option><option value="updated">Оновлені</option><option value="relevance">За релевантністю</option></select></label>
+              </div>
+              <div className="modpack-results">
+                {modpackResults.map((pack) => <article className="modpack-card" key={pack.project_id}>
+                  {pack.icon_url ? <img src={pack.icon_url} alt=""/> : <div className="modpack-placeholder"><Blocks size={28}/></div>}
+                  <div className="modpack-info"><b>{pack.title}</b><p>{pack.description}</p><small>{pack.author} · {pack.downloads.toLocaleString("uk-UA")} завантажень · {pack.follows.toLocaleString("uk-UA")} підписників</small><div className="modpack-tags">{pack.categories.filter(c=>!["fabric","forge","neoforge","quilt"].includes(c)).slice(0,4).map(c=><span key={c}>{c}</span>)}</div></div>
+                  <div className="modpack-actions"><button className="play small" disabled={isBusy || !pack.latest_version} onClick={()=>void installModpack(pack.project_id,pack.latest_version)}><Download size={15}/> Встановити</button><button className="ghost" disabled={!pack.latest_version} onClick={()=>makeModpackLink(pack.project_id,pack.latest_version)}><Share2 size={15}/> Поділитися</button></div>
+                </article>)}
+                {!modpackResults.length && !modpackLoading && <p className="mod-empty">Збірок не знайдено. Спробуй змінити фільтри.</p>}
+                {modpackLoading && <p className="mod-empty">Завантаження каталогу Modrinth…</p>}
+              </div>
+              <button className="ghost load-more" onClick={()=>void searchModpacks(true)} disabled={modpackLoading || modpackResults.length < 30}>Завантажити ще</button>
+            </div>
           ) : (
             <div className="empty">
               <h1>Створи першу збірку</h1>
@@ -834,7 +950,7 @@ export default function App() {
                   const ok = await ask("Видалити OffGrid Launcher з цього комп’ютера? Файли збірок і світи залишаться в папці даних.", { title: "Видалення OffGrid Launcher", kind: "warning", okLabel: "Видалити лаунчер", cancelLabel: "Скасувати" });
                   if (ok) invoke("uninstall_launcher").catch((e) => setNotice(String(e)));
                 }}>Видалити лаунчер</button>
-                <small className="about">OffGrid Launcher 1.2.0 · локальний профіль (без входу в акаунт)</small>
+                <small className="about">OffGrid Launcher 1.3.0 · локальний профіль (без входу в акаунт)</small>
                 <div className="modal-actions">
                   <button className="play small" onClick={closeSettings}>
                     Готово
@@ -843,6 +959,24 @@ export default function App() {
               </>
             )}
 
+            {modal === "modpacklink" && (
+              <>
+                <div className="modal-head"><h2>Посилання на збірку</h2><button className="icon" onClick={()=>setModal(null)}><X size={18}/></button></div>
+                <p className="lead">Надішли це посилання другу. Якщо OffGrid встановлений, відкриється вікно з цією збіркою та кнопкою встановлення.</p>
+                <label className="field">Посилання<input readOnly value={modpackLink} onFocus={(e)=>e.currentTarget.select()}/></label>
+                <div className="modal-actions"><button className="play small" onClick={()=>navigator.clipboard.writeText(modpackLink).then(()=>setNotice("Посилання скопійовано." )).catch(()=>setNotice("Виділи посилання та скопіюй його вручну."))}>Копіювати</button><button className="ghost" onClick={()=>setModal(null)}>Готово</button></div>
+              </>
+            )}
+            {modal === "modpackpreview" && pendingModpack && (
+              <>
+                <div className="modal-head"><h2>Тобі надіслали збірку</h2><button className="icon" onClick={()=>setModal(null)}><X size={18}/></button></div>
+                <h2>{pendingModpack.title}</h2>
+                <p className="lead">{pendingModpack.version_name}</p>
+                <div className="chips"><span className="chip">Minecraft {pendingModpack.minecraft_version}</span><span className="chip">{pendingModpack.loader}</span></div>
+                {pendingModpack.changelog && <p className="lead">{pendingModpack.changelog.slice(0,700)}</p>}
+                <div className="modal-actions"><button className="ghost" onClick={()=>setModal(null)}>Скасувати</button><button className="play small" disabled={isBusy} onClick={()=>void installModpack(pendingModpack.project_id,pendingModpack.version_id)}><Download size={15}/> Встановити збірку</button></div>
+              </>
+            )}
             {modal === "missingmods" && (
               <>
                 <div className="modal-head"><h2>Потрібні додаткові моди</h2><button className="icon" onClick={() => setModal(null)}><X size={18}/></button></div>
